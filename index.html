@@ -537,8 +537,8 @@
               <i class="fa-solid fa-face-viewfinder brand-text"></i> 2. Captura Biométrica Facial
             </h3>
 
-            <!-- Visor de imagen con cuadrícula -->
-            <div id="scanner-viewport" class="relative w-full aspect-[4/5] max-h-[380px] mx-auto rounded-2xl bg-zinc-950 overflow-hidden border-2 border-[#d9c18e] flex items-center justify-center">
+            <!-- Visor de imagen con cuadrícula, zoom y desplazamiento -->
+            <div id="scanner-viewport" class="relative w-full aspect-[4/5] max-h-[380px] mx-auto rounded-2xl bg-zinc-950 overflow-hidden border-2 border-[#d9c18e] flex items-center justify-center select-none touch-none">
               <!-- Estado vacío -->
               <div id="scanner-placeholder" class="text-center p-6 space-y-3">
                 <div class="w-16 h-16 rounded-full bg-zinc-900 border border-[#b48a3e]/40 text-[#d4af37] flex items-center justify-center mx-auto text-2xl">
@@ -548,13 +548,13 @@
                 <p class="text-xs text-zinc-400">Usa la cámara de tu celular/tablet o sube una imagen de galería</p>
               </div>
 
-              <!-- Imagen cargada -->
-              <img id="client-photo-preview" src="" alt="Rostro a evaluar" class="hidden w-full h-full object-cover">
+              <!-- Imagen cargada (ajustable con zoom y arrastre) -->
+              <img id="client-photo-preview" src="" alt="Rostro a evaluar" draggable="false" class="hidden w-full h-full object-cover cursor-grab active:cursor-grabbing transition-transform duration-75 origin-center">
 
               <!-- Canvas de Malla Facial MediaPipe (478 puntos) -->
               <canvas id="mp-face-canvas" class="hidden absolute inset-0 w-full h-full object-cover pointer-events-none z-10"></canvas>
 
-              <!-- Overlay Biométrico durante escaneo -->
+              <!-- Overlay Biométrico durante escaneo / encuadre -->
               <div id="biometric-overlay" class="hidden absolute inset-0 biometric-grid pointer-events-none z-20">
                 <svg id="mp-guide-svg" class="w-full h-full opacity-75" viewBox="0 0 300 375" fill="none">
                   <ellipse cx="150" cy="185" rx="85" ry="118" stroke="#d4af37" stroke-width="1.5" stroke-dasharray="6 4"/>
@@ -572,6 +572,36 @@
                   <span id="scan-percent" class="font-bold text-[#d4af37]">0%</span>
                 </div>
               </div>
+            </div>
+
+            <!-- Barra de Ajuste de Encuadre (Zoom, Mover y Guía) -->
+            <div id="photo-framing-toolbar" class="mt-3 p-2.5 rounded-xl bg-[#faf9f6] border border-[#dfd2b5] space-y-2">
+              <div class="flex items-center justify-between gap-2 text-[11px]">
+                <span class="font-bold text-zinc-700 flex items-center gap-1.5">
+                  <i class="fa-solid fa-magnifying-glass-plus brand-text"></i>
+                  <span>Encuadre: <strong id="photo-zoom-label">100%</strong></span>
+                </span>
+                <div class="flex items-center gap-1.5">
+                  <button type="button" id="btn-toggle-guide" onclick="toggleViewportGuide()" class="px-2 py-1 rounded-lg bg-white hover:bg-[#fbf7ef] text-zinc-800 border border-[#d9c18e] font-semibold transition" title="Mostrar u ocultar líneas guía">
+                    <i class="fa-solid fa-border-all text-[#b48a3e] mr-1"></i><span>Guía: On</span>
+                  </button>
+                  <button type="button" onclick="resetPhotoFraming()" class="px-2 py-1 rounded-lg bg-white hover:bg-zinc-100 text-zinc-700 border border-zinc-300 font-semibold transition" title="Restablecer zoom y posición">
+                    <i class="fa-solid fa-rotate-left mr-1"></i><span>Restablecer</span>
+                  </button>
+                </div>
+              </div>
+              <div class="flex items-center gap-2">
+                <button type="button" onclick="adjustPhotoZoom(-0.15)" class="w-7 h-7 rounded-lg bg-white hover:bg-zinc-100 border border-zinc-300 text-zinc-800 font-bold text-xs flex items-center justify-center shrink-0" title="Alejar">
+                  <i class="fa-solid fa-minus"></i>
+                </button>
+                <input type="range" id="photo-zoom-slider" min="100" max="240" step="5" value="100" oninput="onPhotoZoomSlider(this.value)" class="flex-1 accent-[#b48a3e] cursor-pointer">
+                <button type="button" onclick="adjustPhotoZoom(0.15)" class="w-7 h-7 rounded-lg bg-white hover:bg-zinc-100 border border-zinc-300 text-zinc-800 font-bold text-xs flex items-center justify-center shrink-0" title="Acercar">
+                  <i class="fa-solid fa-plus"></i>
+                </button>
+              </div>
+              <p class="text-[10px] text-zinc-500 text-center">
+                Arrastra la foto con el dedo o mouse para centrar el rostro y ajusta el zoom antes de analizar.
+              </p>
             </div>
           </div>
 
@@ -1756,6 +1786,8 @@
       document.getElementById('rep-date').textContent = new Date().toLocaleDateString('es-MX', {
         year: 'numeric', month: 'short', day: 'numeric'
       });
+      initPhotoPanListeners();
+      applyPhotoFramingTransform();
       updateAllClinicalOutputs();
       calculateQuote();
     });
@@ -2094,6 +2126,137 @@
       reader.readAsDataURL(file);
     }
 
+
+    // =========================================================
+    // AJUSTE DE ENCUADRE EN VISOR (ZOOM + ARRASTRE + GUÍA)
+    // =========================================================
+    const photoFraming = {
+      scale: 1,
+      panX: 0,
+      panY: 0,
+      guideVisible: true,
+      dragging: false,
+      startX: 0,
+      startY: 0
+    };
+
+    function applyPhotoFramingTransform() {
+      const img = document.getElementById('client-photo-preview');
+      const slider = document.getElementById('photo-zoom-slider');
+      const label = document.getElementById('photo-zoom-label');
+
+      if (photoFraming.scale <= 1.001) {
+        photoFraming.scale = 1;
+        photoFraming.panX = 0;
+        photoFraming.panY = 0;
+      } else {
+        const maxPan = Math.round((photoFraming.scale - 1) * 140);
+        photoFraming.panX = Math.max(-maxPan, Math.min(maxPan, photoFraming.panX));
+        photoFraming.panY = Math.max(-maxPan, Math.min(maxPan, photoFraming.panY));
+      }
+
+      if (img) {
+        img.style.transform = `translate(${photoFraming.panX}px, ${photoFraming.panY}px) scale(${photoFraming.scale})`;
+      }
+      if (slider) {
+        slider.value = String(Math.round(photoFraming.scale * 100));
+      }
+      if (label) {
+        label.textContent = `${Math.round(photoFraming.scale * 100)}%`;
+      }
+    }
+
+    function adjustPhotoZoom(delta) {
+      const next = Math.max(1, Math.min(2.4, Number((photoFraming.scale + delta).toFixed(2))));
+      photoFraming.scale = next;
+      applyPhotoFramingTransform();
+    }
+
+    function onPhotoZoomSlider(valPercent) {
+      const pct = parseFloat(valPercent) || 100;
+      photoFraming.scale = Math.max(1, Math.min(2.4, pct / 100));
+      applyPhotoFramingTransform();
+    }
+
+    function resetPhotoFraming() {
+      photoFraming.scale = 1;
+      photoFraming.panX = 0;
+      photoFraming.panY = 0;
+      applyPhotoFramingTransform();
+      showToast('Encuadre restablecido a 100%.');
+    }
+
+    function toggleViewportGuide() {
+      photoFraming.guideVisible = !photoFraming.guideVisible;
+      const svg = document.getElementById('mp-guide-svg');
+      const btn = document.getElementById('btn-toggle-guide');
+      if (svg) {
+        svg.classList.toggle('opacity-0', !photoFraming.guideVisible);
+        svg.classList.toggle('opacity-75', photoFraming.guideVisible);
+      }
+      if (btn) {
+        const span = btn.querySelector('span');
+        if (span) span.textContent = photoFraming.guideVisible ? 'Guía: On' : 'Guía: Off';
+      }
+    }
+
+    function buildFramedAnalysisCanvas(imgEl) {
+      const canvas = document.createElement('canvas');
+      const outW = 480;
+      const outH = 600;
+      canvas.width = outW;
+      canvas.height = outH;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#09090b';
+      ctx.fillRect(0, 0, outW, outH);
+
+      const natW = imgEl.naturalWidth || 480;
+      const natH = imgEl.naturalHeight || 600;
+      const coverScale = Math.max(outW / natW, outH / natH);
+      const drawW = natW * coverScale;
+      const drawH = natH * coverScale;
+
+      const viewport = document.getElementById('scanner-viewport');
+      const rect = viewport ? viewport.getBoundingClientRect() : { width: 320, height: 400 };
+      const ratioX = outW / Math.max(1, rect.width || 320);
+      const ratioY = outH / Math.max(1, rect.height || 400);
+
+      ctx.save();
+      ctx.translate(outW / 2 + photoFraming.panX * ratioX, outH / 2 + photoFraming.panY * ratioY);
+      ctx.scale(photoFraming.scale, photoFraming.scale);
+      ctx.drawImage(imgEl, -drawW / 2, -drawH / 2, drawW, drawH);
+      ctx.restore();
+      return canvas;
+    }
+
+    function initPhotoPanListeners() {
+      const img = document.getElementById('client-photo-preview');
+      if (!img) return;
+
+      img.addEventListener('pointerdown', (e) => {
+        photoFraming.dragging = true;
+        photoFraming.startX = e.clientX - photoFraming.panX;
+        photoFraming.startY = e.clientY - photoFraming.panY;
+        try { img.setPointerCapture(e.pointerId); } catch (err) {}
+      });
+
+      img.addEventListener('pointermove', (e) => {
+        if (!photoFraming.dragging) return;
+        photoFraming.panX = e.clientX - photoFraming.startX;
+        photoFraming.panY = e.clientY - photoFraming.startY;
+        applyPhotoFramingTransform();
+      });
+
+      const stopDrag = (e) => {
+        if (!photoFraming.dragging) return;
+        photoFraming.dragging = false;
+        try { if (e && e.pointerId !== undefined) img.releasePointerCapture(e.pointerId); } catch (err) {}
+      };
+
+      img.addEventListener('pointerup', stopDrag);
+      img.addEventListener('pointercancel', stopDrag);
+    }
+
     function setClientPhoto(dataUrl) {
       appState.client.photoBefore = dataUrl;
       const mpCanvas = document.getElementById('mp-face-canvas');
@@ -2107,6 +2270,11 @@
       img.classList.remove('hidden');
       document.getElementById('scanner-placeholder').classList.add('hidden');
       document.getElementById('biometric-overlay').classList.remove('hidden');
+
+      photoFraming.scale = 1;
+      photoFraming.panX = 0;
+      photoFraming.panY = 0;
+      applyPhotoFramingTransform();
 
       const cmpBefore = document.getElementById('compare-img-before');
       cmpBefore.src = dataUrl;
@@ -2196,7 +2364,10 @@
             imgEl.onerror = resolve;
           });
         }
-        mpOutcome = await analyzeFaceWithMediaPipe(imgEl);
+        const framedInput = (photoFraming.scale > 1.001 || photoFraming.panX !== 0 || photoFraming.panY !== 0)
+          ? buildFramedAnalysisCanvas(imgEl)
+          : imgEl;
+        mpOutcome = await analyzeFaceWithMediaPipe(framedInput);
       }
 
       const steps = [
