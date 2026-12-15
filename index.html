@@ -549,7 +549,7 @@
               </div>
 
               <!-- Imagen cargada (ajustable con zoom y arrastre) -->
-              <img id="client-photo-preview" src="" alt="Rostro a evaluar" draggable="false" class="hidden w-full h-full object-cover cursor-grab active:cursor-grabbing transition-transform duration-75 origin-center">
+              <img id="client-photo-preview" src="" alt="Rostro a evaluar" draggable="false" class="hidden w-full h-full object-contain cursor-grab active:cursor-grabbing transition-transform duration-75 origin-center">
 
               <!-- Canvas de Malla Facial MediaPipe (478 puntos) -->
               <canvas id="mp-face-canvas" class="hidden absolute inset-0 w-full h-full object-cover pointer-events-none z-10"></canvas>
@@ -2206,9 +2206,9 @@
 
       const natW = imgEl.naturalWidth || 480;
       const natH = imgEl.naturalHeight || 600;
-      const coverScale = Math.max(outW / natW, outH / natH);
-      const drawW = natW * coverScale;
-      const drawH = natH * coverScale;
+      const containScale = Math.min(outW / natW, outH / natH);
+      const drawW = natW * containScale;
+      const drawH = natH * containScale;
 
       const viewport = document.getElementById('scanner-viewport');
       const rect = viewport ? viewport.getBoundingClientRect() : { width: 320, height: 400 };
