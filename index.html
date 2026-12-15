@@ -594,7 +594,7 @@
                 <button type="button" onclick="adjustPhotoZoom(-0.15)" class="w-7 h-7 rounded-lg bg-white hover:bg-zinc-100 border border-zinc-300 text-zinc-800 font-bold text-xs flex items-center justify-center shrink-0" title="Alejar">
                   <i class="fa-solid fa-minus"></i>
                 </button>
-                <input type="range" id="photo-zoom-slider" min="100" max="240" step="5" value="100" oninput="onPhotoZoomSlider(this.value)" class="flex-1 accent-[#b48a3e] cursor-pointer">
+                <input type="range" id="photo-zoom-slider" min="25" max="250" step="5" value="100" oninput="onPhotoZoomSlider(this.value)" class="flex-1 accent-[#b48a3e] cursor-pointer">
                 <button type="button" onclick="adjustPhotoZoom(0.15)" class="w-7 h-7 rounded-lg bg-white hover:bg-zinc-100 border border-zinc-300 text-zinc-800 font-bold text-xs flex items-center justify-center shrink-0" title="Acercar">
                   <i class="fa-solid fa-plus"></i>
                 </button>
@@ -2145,15 +2145,9 @@
       const slider = document.getElementById('photo-zoom-slider');
       const label = document.getElementById('photo-zoom-label');
 
-      if (photoFraming.scale <= 1.001) {
-        photoFraming.scale = 1;
-        photoFraming.panX = 0;
-        photoFraming.panY = 0;
-      } else {
-        const maxPan = Math.round((photoFraming.scale - 1) * 140);
-        photoFraming.panX = Math.max(-maxPan, Math.min(maxPan, photoFraming.panX));
-        photoFraming.panY = Math.max(-maxPan, Math.min(maxPan, photoFraming.panY));
-      }
+      const maxPan = Math.round(Math.max(120, Math.abs(photoFraming.scale - 1) * 180 + 100));
+      photoFraming.panX = Math.max(-maxPan, Math.min(maxPan, photoFraming.panX));
+      photoFraming.panY = Math.max(-maxPan, Math.min(maxPan, photoFraming.panY));
 
       if (img) {
         img.style.transform = `translate(${photoFraming.panX}px, ${photoFraming.panY}px) scale(${photoFraming.scale})`;
@@ -2167,14 +2161,14 @@
     }
 
     function adjustPhotoZoom(delta) {
-      const next = Math.max(1, Math.min(2.4, Number((photoFraming.scale + delta).toFixed(2))));
+      const next = Math.max(0.25, Math.min(2.5, Number((photoFraming.scale + delta).toFixed(2))));
       photoFraming.scale = next;
       applyPhotoFramingTransform();
     }
 
     function onPhotoZoomSlider(valPercent) {
       const pct = parseFloat(valPercent) || 100;
-      photoFraming.scale = Math.max(1, Math.min(2.4, pct / 100));
+      photoFraming.scale = Math.max(0.25, Math.min(2.5, pct / 100));
       applyPhotoFramingTransform();
     }
 
@@ -2364,7 +2358,7 @@
             imgEl.onerror = resolve;
           });
         }
-        const framedInput = (photoFraming.scale > 1.001 || photoFraming.panX !== 0 || photoFraming.panY !== 0)
+        const framedInput = (Math.abs(photoFraming.scale - 1) > 0.001 || photoFraming.panX !== 0 || photoFraming.panY !== 0)
           ? buildFramedAnalysisCanvas(imgEl)
           : imgEl;
         mpOutcome = await analyzeFaceWithMediaPipe(framedInput);
